@@ -1,4 +1,4 @@
-version: 2
+version: 2.1
 jobs:
   generate_cache_for_system_test:
     machine: true
@@ -40,13 +40,13 @@ jobs:
       - image: cimg/ruby:3.2.0
     steps:
       - checkout
-      - type: cache-restore
-        key: unit-test-{{ checksum "Gemfile.lock" }}
+      - restore_cache:
+          key: unit-test-{{ checksum "Gemfile.lock" }}
       - run: bundle install --path vendor/bundle --quiet
-      - type: cache-save
-        key: unit-test-{{ checksum "Gemfile.lock" }}
-        paths:
-          - vendor/bundle
+      - save_cache:
+          key: unit-test-{{ checksum "Gemfile.lock" }}
+          paths:
+            - vendor/bundle
       # Run rspec
       - run:
           name: Run RSpec tests
@@ -61,13 +61,13 @@ jobs:
       - image: cimg/ruby:3.2.0
     steps:
       - checkout
-      - type: cache-restore
-        key: syntax-check-{{ checksum "Gemfile.lock" }}
+      - restore_cache:
+          key: syntax-check-{{ checksum "Gemfile.lock" }}
       - run: bundle install --path vendor/bundle --quiet
-      - type: cache-save
-        key: syntax-check-{{ checksum "Gemfile.lock" }}
-        paths:
-          - vendor/bundle
+      - save_cache:
+          key: syntax-check-{{ checksum "Gemfile.lock" }}
+          paths:
+            - vendor/bundle
       - run:
           name: Run RuboCop on changed files
           command: |
