@@ -3,9 +3,9 @@
 
 require 'rubygems'
 require 'optparse'
-require 'color_echo'
 require 'fileutils'
 require_relative '../lib/bucky/version'
+require_relative '../lib/bucky/utils/color_echo_patch'
 require_relative '../lib/bucky/core/test_core/exit_handler'
 
 # Color Settings
