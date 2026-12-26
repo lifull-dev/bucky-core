@@ -17,8 +17,6 @@ module Bucky
 
         class << self
           def startup; end
-
-          def shutdown; end
         end
 
         # Initialize the following class

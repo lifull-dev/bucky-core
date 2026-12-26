@@ -8,6 +8,9 @@ services:
     volumes:
       - .:/bucky-core
     tty: true
+    # bucky.net は実在ドメインのため、外部DNSに解決されないよう固定IPを hosts に登録する
+    extra_hosts:
+      - 'bucky.net:172.30.0.10'
     depends_on:
       chrome:
         condition: service_healthy
@@ -16,6 +19,8 @@ services:
   chrome:
     container_name: bucky-chrome
     image: selenium/standalone-chromium:128.0
+    extra_hosts:
+      - 'bucky.net:172.30.0.10'
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:4444 || exit 1"]
       interval: 3s
@@ -29,3 +34,11 @@ services:
     container_name: bucky.net
     build:
       context: docker/nginx
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
