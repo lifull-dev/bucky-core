@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - uses: ruby/setup-ruby@v1.334.0
         with:
-          ruby-version: '3.2.0'
+          ruby-version: '3.2'
       - name: Set release version on master
         env:
           VERSION: ${{ github.ref_name }}
@@ -44,12 +44,19 @@ jobs:
           updated = source.sub(/VERSION = '[^']+'/) { "VERSION = '#{version}'" }
           abort "Could not update version in #{path}" if updated == source && !source.include?("VERSION = '#{version}'")
           File.write(path, updated)
+
+          # Keep the lockfile in sync: CI installs gems in deployment (frozen) mode.
+          lock_path = 'Gemfile.lock'
+          lock_entry = /^    bucky-core \([^)]+\)$/
+          lock = File.read(lock_path)
+          abort "Could not update version in #{lock_path}" unless lock.match?(lock_entry)
+          File.write(lock_path, lock.sub(lock_entry, "    bucky-core (#{version})"))
           RUBY
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- lib/bucky/version.rb; then
-            git add lib/bucky/version.rb
+          if ! git diff --quiet -- lib/bucky/version.rb Gemfile.lock; then
+            git add lib/bucky/version.rb Gemfile.lock
             git commit -m "Version $VERSION"
           fi
 
