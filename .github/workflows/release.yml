@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - uses: ruby/setup-ruby@v1.334.0
         with:
-          ruby-version: '3.2'
+          ruby-version: '3.4'
       - name: Set release version on master
         env:
           VERSION: ${{ github.ref_name }}

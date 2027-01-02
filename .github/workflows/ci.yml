@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.334.0
         with:
-          ruby-version: '3.2'
+          ruby-version: '3.4'
           bundler-cache: true
       - name: Run RSpec
         run: |
@@ -53,7 +53,7 @@ jobs:
           fetch-depth: 0
       - uses: ruby/setup-ruby@v1.334.0
         with:
-          ruby-version: '3.2'
+          ruby-version: '3.4'
           bundler-cache: true
       - name: Run RuboCop on changed Ruby files
         env:
