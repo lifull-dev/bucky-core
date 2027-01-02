@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: ruby/setup-ruby@v1.334.0
+      - uses: ruby/setup-ruby@v1.353.0
         with:
           ruby-version: '3.2'
       - name: Set release version on master
