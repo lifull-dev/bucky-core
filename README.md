@@ -251,6 +251,12 @@ docker-compose -f docker-compose.dev-with-bm.yml up --build -d
 docker-compose -f docker-compose.dev-with-bm.yml down
 ```
 
+## Release
+1. Create a pull request that updates the version in both `lib/bucky/version.rb` and `Gemfile.lock` (run `bundle lock` after editing `version.rb`).
+2. Merge it into `master`. GitHub Actions then publishes the gem and the Docker image, and creates the `vX.Y.Z` tag last.
+
+If a release fails partway, re-run the failed jobs. Do not create the tag by hand: an existing tag means the version is already released.
+
 ## Contributing
 
 * [Naoto Kishino](https://github.com/kishinao)

@@ -1,4 +1,4 @@
-FROM ruby:3.2-alpine
+FROM ruby:3.4-alpine
 ENV LANG ja_JP.UTF-8
 ENV PAGER busybox less
 
@@ -16,13 +16,14 @@ RUN apk update && \
     mysql-dev \
     openssh \
     ruby-dev \
-    ruby-json \
     tzdata \
     yaml \
     yaml-dev \
     zlib-dev
 
-RUN gem install bucky-core
+# Install the latest version unless BUCKY_VERSION is given
+ARG BUCKY_VERSION
+RUN gem install bucky-core ${BUCKY_VERSION:+--version "$BUCKY_VERSION"}
 
 WORKDIR /app
 RUN chown -R nobody:nobody /app
