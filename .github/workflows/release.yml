@@ -1,93 +1,119 @@
 name: Release
 
+# Merging a change to version.rb into master publishes that version.
+# The tag is created last, so an existing tag means the release is complete
+# and a failed run can be re-run safely.
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - master
+    paths:
+      - 'lib/bucky/version.rb'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  publish_gem:
-    name: Publish RubyGem
-    if: startsWith(github.ref, 'refs/tags/v')
+  check_version:
+    name: Check version
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.version.outputs.released }}
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
+      - name: Read version and check its tag
+        id: version
+        run: |
+          version="$(sed -n "s/^ *VERSION = '\(.*\)'$/\1/p" lib/bucky/version.rb)"
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){2}$ ]]; then
+            echo "::error::Version must have the form X.Y.Z: '$version'"
+            exit 1
+          fi
+
+          # ls-remote exits with 2 when the tag does not exist.
+          status=0
+          git ls-remote --exit-code origin "refs/tags/v$version" || status=$?
+          case "$status" in
+            0) released=true; echo "::notice::v$version is already released." ;;
+            2) released=false ;;
+            *) echo "::error::Could not check tag v$version"; exit 1 ;;
+          esac
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+
+  publish_gem:
+    name: Publish RubyGem
+    needs: check_version
+    if: needs.check_version.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check_version.outputs.version }}
+    steps:
+      - name: Check release secrets
+        env:
+          RUBYGEMS_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+          DOCKER_HUB_USER: ${{ secrets.DOCKER_HUB_USER }}
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: |
+          missing=0
+          for name in RUBYGEMS_API_KEY DOCKER_HUB_USER DOCKER_HUB_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Secret $name is not set"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/checkout@v7.0.1
       - uses: ruby/setup-ruby@v1.334.0
         with:
           ruby-version: '3.4'
-      - name: Set release version on master
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          if [[ ! "$VERSION" =~ ^v[0-9]+(\.[0-9]+){2}$ ]]; then
-            echo "Release tag must have the form vX.Y.Z: $VERSION" >&2
-            exit 1
-          fi
-          VERSION="${VERSION#v}"
-          export VERSION
-
-          git fetch origin master
-          git checkout -B master origin/master
-          ruby <<'RUBY'
-          path = 'lib/bucky/version.rb'
-          version = ENV.fetch('VERSION')
-          source = File.read(path)
-          updated = source.sub(/VERSION = '[^']+'/) { "VERSION = '#{version}'" }
-          abort "Could not update version in #{path}" if updated == source && !source.include?("VERSION = '#{version}'")
-          File.write(path, updated)
-
-          # Keep the lockfile in sync: CI installs gems in deployment (frozen) mode.
-          lock_path = 'Gemfile.lock'
-          lock_entry = /^    bucky-core \([^)]+\)$/
-          lock = File.read(lock_path)
-          abort "Could not update version in #{lock_path}" unless lock.match?(lock_entry)
-          File.write(lock_path, lock.sub(lock_entry, "    bucky-core (#{version})"))
-          RUBY
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- lib/bucky/version.rb Gemfile.lock; then
-            git add lib/bucky/version.rb Gemfile.lock
-            git commit -m "Version $VERSION"
-          fi
-
       - name: Build and publish gem
         env:
-          RUBYGEMS_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
         run: |
-          mkdir -p "$HOME/.gem"
-          printf -- "---\n:rubygems_api_key: %s\n" "$RUBYGEMS_API_KEY" > "$HOME/.gem/credentials"
-          chmod 0600 "$HOME/.gem/credentials"
-          trap 'rm -f "$HOME/.gem/credentials"' EXIT
-          gem build bucky-core.gemspec
-          gem push "bucky-core-${GITHUB_REF_NAME#v}.gem"
-      - name: Push version update to master
-        run: git push origin master
+          url="https://rubygems.org/api/v2/rubygems/bucky-core/versions/$VERSION.json"
+          status="$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "$url")"
+          case "$status" in
+            200) echo "::notice::bucky-core $VERSION is already on RubyGems. Skipping." ;;
+            404)
+              gem build bucky-core.gemspec
+              gem push "bucky-core-$VERSION.gem"
+              ;;
+            *) echo "::error::Unexpected response from RubyGems: $status"; exit 1 ;;
+          esac
+      - name: Wait until the gem can be installed
+        run: |
+          cd "$RUNNER_TEMP"
+          for _ in {1..30}; do
+            if gem fetch bucky-core --version "$VERSION" && [[ -f "bucky-core-$VERSION.gem" ]]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::bucky-core $VERSION is not available on RubyGems yet. Re-run this job later."
+          exit 1
 
   publish_docker:
     name: Publish Docker image
-    needs: publish_gem
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check_version, publish_gem]
     runs-on: ubuntu-latest
     env:
       DOCKER_REPO: lifullsetg/bucky-core
-      VERSION: ${{ github.ref_name }}
+      VERSION: ${{ needs.check_version.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Build Docker image
         run: |
-          VERSION="${VERSION#v}"
-          docker build -t "$DOCKER_REPO:$VERSION" .
-          docker tag "$DOCKER_REPO:$VERSION" "$DOCKER_REPO:latest"
+          docker build --build-arg "BUCKY_VERSION=$VERSION" \
+            -t "$DOCKER_REPO:$VERSION" -t "$DOCKER_REPO:latest" .
+      - name: Check the bucky command in the image
+        run: docker run --rm "$DOCKER_REPO:$VERSION" bucky --version
       - name: Log in to Docker Hub
         env:
           DOCKER_HUB_USER: ${{ secrets.DOCKER_HUB_USER }}
@@ -95,9 +121,23 @@ jobs:
         run: echo "$DOCKER_HUB_TOKEN" | docker login --username "$DOCKER_HUB_USER" --password-stdin
       - name: Push Docker images
         run: |
-          VERSION="${VERSION#v}"
           docker push "$DOCKER_REPO:$VERSION"
           docker push "$DOCKER_REPO:latest"
       - name: Log out from Docker Hub
         if: always()
         run: docker logout
+
+  create_tag:
+    name: Create tag
+    needs: [check_version, publish_docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check_version.outputs.version }}
+    steps:
+      - name: Create release tag
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/v$VERSION" -f "sha=$GITHUB_SHA"

@@ -21,7 +21,9 @@ RUN apk update && \
     yaml-dev \
     zlib-dev
 
-RUN gem install bucky-core
+# Install the latest version unless BUCKY_VERSION is given
+ARG BUCKY_VERSION
+RUN gem install bucky-core ${BUCKY_VERSION:+--version "$BUCKY_VERSION"}
 
 WORKDIR /app
 RUN chown -R nobody:nobody /app
